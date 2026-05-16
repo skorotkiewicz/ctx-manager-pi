@@ -1,7 +1,7 @@
 /*
  * ctx-manager
  * High-performance C tool with pthread support.
- * Usage: ./manager install   |  ./manager uninstall
+ * Usage: ./installer   |  ./installer uninstall
  */
 
 #define _GNU_SOURCE

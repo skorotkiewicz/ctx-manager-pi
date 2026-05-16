@@ -60,15 +60,15 @@ read-only `sessionManager.getBranch()`.
 ## Build & Install (C)
 
 ```bash
-cd ctx-manager
-gcc -O2 -pthread -o manager manager.c
-./manager install
+cd ctx-manager-pi
+gcc -O2 -pthread -o installer installer.c
+./installer install
 ```
 
 Multi-threaded install of extension + skill to `~/.pi/agent/`.
 
 ```bash
-./manager uninstall
+./installer uninstall
 ```
 
 Removes installed files.
