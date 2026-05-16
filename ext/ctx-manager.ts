@@ -9,7 +9,7 @@
  * - Optionally remove from persistent session history (best-effort; depends on platform API support)
  */
 
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"; // "@mariozechner/pi-coding-agent";
 import { Type } from "@sinclair/typebox";
 
 type ContextRole = "user" | "assistant" | "system" | "tool_call" | "tool_result" | "custom";
