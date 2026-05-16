@@ -22,18 +22,6 @@ interface ContextEntry {
   data?: unknown;
 }
 
-interface RemovalRecord {
-  action: "remove";
-  indices: number[];
-  fromHistory: boolean;
-  timestamp: number;
-}
-
-interface CompactRecord {
-  action: "compact";
-  instructions?: string;
-  timestamp: number;
-}
 
 function getRole(entry: ContextEntry): ContextRole {
   if (entry.type === "user") return "user";
@@ -351,17 +339,6 @@ export default function (pi: ExtensionAPI) {
       // Sort indices descending so we can remove from end without shifting
       removed.sort((a, b) => b - a);
 
-      // Record removals in session state.
-      // NOTE: fromHistory=true is recorded as intent. True deletion from persistent
-      // storage depends on platform API support beyond read-only getBranch().
-      const record: RemovalRecord = {
-        action: "remove",
-        indices: removed,
-        fromHistory: params.fromHistory || false,
-        timestamp: Date.now(),
-      };
-      pi.appendEntry("context-manage", record);
-
       // Build filtered branch (in-memory representation)
       const filtered = branch.filter((_, i) => !removed.includes(i));
 
@@ -400,13 +377,6 @@ export default function (pi: ExtensionAPI) {
     }),
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       const instructions = params.instructions || "Keep only the essential decisions, file names, and current state. Remove intermediate reasoning and duplicate information.";
-
-      const record: CompactRecord = {
-        action: "compact",
-        instructions,
-        timestamp: Date.now(),
-      };
-      pi.appendEntry("context-manage", record);
 
       if (ctx.compact) {
         ctx.compact({
@@ -480,23 +450,7 @@ export default function (pi: ExtensionAPI) {
     },
   });
 
-  // ========================
-  // SESSION START: restore state
-  // ========================
-  pi.on("session_start", async (_event, ctx) => {
-    const branch = ctx.sessionManager?.getBranch?.() || [];
-    const removals: RemovalRecord[] = [];
-    for (const entry of branch) {
-      if (entry.type === "custom" && entry.customType === "context-manage") {
-        const data = entry.data as RemovalRecord | CompactRecord;
-        if (data?.action === "remove") removals.push(data);
-      }
-    }
-    if (removals.length > 0) {
-      const totalRemoved = removals.reduce((sum, r) => sum + r.indices.length, 0);
-      ctx.ui?.setStatus?.("context-manage", `\u2717 ${totalRemoved} message(s) removed this session`);
-    }
-  });
+
 }
 
 // ========================
