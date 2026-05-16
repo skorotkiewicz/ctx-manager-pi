@@ -118,6 +118,32 @@ function getPreview(entry, maxLen = 120) {
   return "(no preview)";
 }
 
+function applyFilteredBranch(sessionManager, filtered) {
+  const sm = sessionManager;
+  if (!sm) return false;
+
+  if (typeof sm.setBranch === "function") {
+    try { return !!sm.setBranch(filtered); } catch { /* ignore */ }
+  }
+  if (typeof sm.replaceBranch === "function") {
+    try { return !!sm.replaceBranch(filtered); } catch { /* ignore */ }
+  }
+  if (typeof sm.updateBranch === "function") {
+    try { return !!sm.updateBranch(filtered); } catch { /* ignore */ }
+  }
+  if (typeof sm.splice === "function") {
+    try { sm.splice(0, sm.length, ...filtered); return true; } catch { /* ignore */ }
+  }
+  if (sm.branch !== undefined) {
+    try { sm.branch = filtered; return true; } catch { /* ignore */ }
+  }
+  if (sm.entries !== undefined) {
+    try { sm.entries = filtered; return true; } catch { /* ignore */ }
+  }
+
+  return false;
+}
+
 function findPairedIndex(branch, targetIndex, targetRole) {
   if (targetRole === "user") {
     for (let i = targetIndex + 1; i < branch.length; i++) {
@@ -196,6 +222,48 @@ assertEq(findPairedIndex(branch, 0, "user"), 1, "user finds next assistant");
 assertEq(findPairedIndex(branch, 1, "assistant"), 0, "assistant finds previous user");
 assertEq(findPairedIndex(branch, 2, "user"), -1, "user stops at tool_call boundary");
 assertEq(findPairedIndex(branch, 5, "assistant"), -1, "assistant aborts at tool_result boundary");
+
+console.log("\n=== applyFilteredBranch ===");
+assertEq(
+  applyFilteredBranch({ setBranch: (b) => b.length === 2 }, [{}, {}]),
+  true,
+  "setBranch works"
+);
+assertEq(
+  applyFilteredBranch({ replaceBranch: (b) => b.length === 2 }, [{}, {}]),
+  true,
+  "replaceBranch works"
+);
+assertEq(
+  applyFilteredBranch({ updateBranch: (b) => b.length === 2 }, [{}, {}]),
+  true,
+  "updateBranch works"
+);
+assertEq(
+  applyFilteredBranch({ splice: () => {}, length: 3 }, [{}, {}]),
+  true,
+  "splice works"
+);
+assertEq(
+  applyFilteredBranch({ branch: [] }, [{}, {}]),
+  true,
+  "property branch works"
+);
+assertEq(
+  applyFilteredBranch({ entries: [] }, [{}, {}]),
+  true,
+  "property entries works"
+);
+assertEq(
+  applyFilteredBranch(null, [{}, {}]),
+  false,
+  "null sessionManager fails"
+);
+assertEq(
+  applyFilteredBranch({}, [{}, {}]),
+  false,
+  "no matching API fails"
+);
 
 // ── Summary ──
 console.log(`\n${"=".repeat(40)}`);

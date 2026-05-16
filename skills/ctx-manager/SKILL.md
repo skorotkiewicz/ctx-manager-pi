@@ -94,7 +94,15 @@ context_remove: {
 }
 ```
 
-### Example 5: "compact context, keep only the spec and plan"
+### Example 5: "remove all messages where I mentioned the password"
+```
+context_remove: {
+  "contentMatch": "password",
+  "all": true
+}
+```
+
+### Example 6: "compact context, keep only the spec and plan"
 ```
 context_compact: {
   "instructions": "Keep only the spec and plan documents. Remove all implementation details and test output."

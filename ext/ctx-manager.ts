@@ -207,6 +207,7 @@ export default function (pi: ExtensionAPI) {
       indexFromEnd: Type.Optional(Type.Number({ description: "Index from end: 0=last, 1=2nd last, etc." })),
       role: Type.Optional(Type.String({ description: "Role to match: user, assistant, system, tool_call, tool_result" })),
       contentMatch: Type.Optional(Type.String({ description: "Substring to match in message content" })),
+      all: Type.Optional(Type.Boolean({ description: "Remove all matching messages, not just the first (default: false)" })),
       fromHistory: Type.Optional(Type.Boolean({ description: "Also remove from persistent session history (default: false)" })),
       removePair: Type.Optional(Type.Boolean({ description: "If removing a user/assistant message, also remove the paired response/request (default: false)" })),
     }),
@@ -273,7 +274,7 @@ export default function (pi: ExtensionAPI) {
       // --- Strategy 2: role + content match ---
       else if (params.role || params.contentMatch) {
         // Search from end, skip last (current instruction)
-        let found = -1;
+        const found: number[] = [];
         for (let i = total - 2; i >= 0; i--) {
           const entry = branch[i] as ContextEntry;
           const role = getRole(entry);
@@ -286,11 +287,11 @@ export default function (pi: ExtensionAPI) {
             : true;
           if (!match) continue;
 
-          found = i;
-          break;
+          found.push(i);
+          if (!params.all) break; // first match only unless all=true
         }
 
-        if (found === -1) {
+        if (found.length === 0) {
           const rolePart = params.role ? `role='${params.role}'` : "";
           const contentPart = params.contentMatch ? `contentMatch='${params.contentMatch}'` : "";
           const matchDesc = [rolePart, contentPart].filter(Boolean).join(" and ");
@@ -300,30 +301,34 @@ export default function (pi: ExtensionAPI) {
           };
         }
 
-        const foundRole = getRole(branch[found] as ContextEntry);
-        if (foundRole === "system") {
-          return {
-            content: [{ type: "text", text: "\u2717 Cannot remove system messages." }],
-            details: { error: "protected entry: system" },
-          };
-        }
-        if (foundRole === "tool_call" || foundRole === "tool_result") {
-          return {
-            content: [{ type: "text", text: "\u2717 Cannot remove individual tool_call or tool_result messages." }],
-            details: { error: "protected entry: tool pair" },
-          };
-        }
+        for (const idx of found) {
+          const foundRole = getRole(branch[idx] as ContextEntry);
+          if (foundRole === "system") {
+            return {
+              content: [{ type: "text", text: "\u2717 Cannot remove system messages." }],
+              details: { error: "protected entry: system" },
+            };
+          }
+          if (foundRole === "tool_call" || foundRole === "tool_result") {
+            return {
+              content: [{ type: "text", text: "\u2717 Cannot remove individual tool_call or tool_result messages." }],
+              details: { error: "protected entry: tool pair" },
+            };
+          }
 
-        removed.push(found);
-        reasons.push(`${foundRole} matching '${params.contentMatch}' at #${found}`);
+          if (!removed.includes(idx)) {
+            removed.push(idx);
+            reasons.push(`${foundRole} matching '${params.contentMatch}' at #${idx}`);
+          }
 
-        if (params.removePair) {
-          const pairIndex = findPairedIndex(branch, found, foundRole);
-          if (pairIndex !== -1 && pairIndex !== lastIndex && !removed.includes(pairIndex)) {
-            const pairRole = getRole(branch[pairIndex] as ContextEntry);
-            if (pairRole !== "system" && pairRole !== "tool_call" && pairRole !== "tool_result") {
-              removed.push(pairIndex);
-              reasons.push(`paired ${pairRole} at #${pairIndex}`);
+          if (params.removePair) {
+            const pairIndex = findPairedIndex(branch, idx, foundRole);
+            if (pairIndex !== -1 && pairIndex !== lastIndex && !removed.includes(pairIndex)) {
+              const pairRole = getRole(branch[pairIndex] as ContextEntry);
+              if (pairRole !== "system" && pairRole !== "tool_call" && pairRole !== "tool_result") {
+                removed.push(pairIndex);
+                reasons.push(`paired ${pairRole} at #${pairIndex}`);
+              }
             }
           }
         }
@@ -343,9 +348,8 @@ export default function (pi: ExtensionAPI) {
       const filtered = branch.filter((_, i) => !removed.includes(i));
 
       // Attempt to apply the filtered branch back to the session manager.
-      // This is a best-effort operation: the PI platform may or may not
-      // expose a writable branch API beyond the read-only getBranch().
-      const applied = !!(ctx.sessionManager as any)?.setBranch?.(filtered);
+      // Try several known setter patterns; the PI platform may use any of them.
+      const applied = applyFilteredBranch(ctx.sessionManager, filtered);
 
       const removedRoles = removed.map(i => getRole(branch[i] as ContextEntry));
       const msg = [
@@ -456,6 +460,36 @@ export default function (pi: ExtensionAPI) {
 // ========================
 // HELPERS
 // ========================
+
+/**
+ * Try every known PI platform API for writing a filtered branch back.
+ * Returns true if one of them succeeded.
+ */
+function applyFilteredBranch(sessionManager: unknown, filtered: unknown[]): boolean {
+  const sm = sessionManager as any;
+  if (!sm) return false;
+
+  if (typeof sm.setBranch === "function") {
+    try { return !!sm.setBranch(filtered); } catch { /* ignore */ }
+  }
+  if (typeof sm.replaceBranch === "function") {
+    try { return !!sm.replaceBranch(filtered); } catch { /* ignore */ }
+  }
+  if (typeof sm.updateBranch === "function") {
+    try { return !!sm.updateBranch(filtered); } catch { /* ignore */ }
+  }
+  if (typeof sm.splice === "function") {
+    try { sm.splice(0, sm.length, ...filtered); return true; } catch { /* ignore */ }
+  }
+  if (sm.branch !== undefined) {
+    try { sm.branch = filtered; return true; } catch { /* ignore */ }
+  }
+  if (sm.entries !== undefined) {
+    try { sm.entries = filtered; return true; } catch { /* ignore */ }
+  }
+
+  return false;
+}
 
 function findPairedIndex(branch: unknown[], targetIndex: number, targetRole: ContextRole): number {
   // Simple heuristic: if removing user, look for the next assistant after it
