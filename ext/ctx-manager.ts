@@ -84,7 +84,7 @@ export default function (pi: ExtensionAPI) {
       }).reverse(); // show newest last for readability
 
       const output = [
-        `📋 Recent context messages (last ${entries.length} of ${total}):`,
+        `\u2261 Recent context messages (last ${entries.length} of ${total}):`,
         "",
         ...lines,
         "",
@@ -126,13 +126,13 @@ export default function (pi: ExtensionAPI) {
         const target = total - 1 - params.indexFromEnd;
         if (target < 0 || target >= total) {
           return {
-            content: [{ type: "text", text: `❌ Index ${params.indexFromEnd} from end is out of range (total: ${total}).` }],
+            content: [{ type: "text", text: `\u2717 Index ${params.indexFromEnd} from end is out of range (total: ${total}).` }],
             details: { error: "index out of range" },
           };
         }
         if (target === lastIndex) {
           return {
-            content: [{ type: "text", text: "❌ Cannot remove the current instruction (last message) without explicit confirmation." }],
+            content: [{ type: "text", text: "\u2717 Cannot remove the current instruction (last message) without explicit confirmation." }],
             details: { error: "cannot remove current instruction" },
           };
         }
@@ -143,7 +143,7 @@ export default function (pi: ExtensionAPI) {
         // Protect system
         if (role === "system") {
           return {
-            content: [{ type: "text", text: "❌ Cannot remove system messages." }],
+            content: [{ type: "text", text: "\u2717 Cannot remove system messages." }],
             details: { error: "protected entry: system" },
           };
         }
@@ -151,7 +151,7 @@ export default function (pi: ExtensionAPI) {
         // Protect tool pairs
         if (role === "tool_call" || role === "tool_result") {
           return {
-            content: [{ type: "text", text: "❌ Cannot remove individual tool_call or tool_result messages. Use removePair or target the associated user/assistant message instead." }],
+            content: [{ type: "text", text: "\u2717 Cannot remove individual tool_call or tool_result messages. Use removePair or target the associated user/assistant message instead." }],
             details: { error: "protected entry: tool pair" },
           };
         }
@@ -189,7 +189,7 @@ export default function (pi: ExtensionAPI) {
 
         if (found === -1) {
           return {
-            content: [{ type: "text", text: `❌ No message found matching role='${params.role}' and contentMatch='${params.contentMatch}'.` }],
+            content: [{ type: "text", text: `\u2717 No message found matching role='${params.role}' and contentMatch='${params.contentMatch}'.` }],
             details: { error: "no match" },
           };
         }
@@ -197,13 +197,13 @@ export default function (pi: ExtensionAPI) {
         const foundRole = getRole(branch[found] as ContextEntry);
         if (foundRole === "system") {
           return {
-            content: [{ type: "text", text: "❌ Cannot remove system messages." }],
+            content: [{ type: "text", text: "\u2717 Cannot remove system messages." }],
             details: { error: "protected entry: system" },
           };
         }
         if (foundRole === "tool_call" || foundRole === "tool_result") {
           return {
-            content: [{ type: "text", text: "❌ Cannot remove individual tool_call or tool_result messages." }],
+            content: [{ type: "text", text: "\u2717 Cannot remove individual tool_call or tool_result messages." }],
             details: { error: "protected entry: tool pair" },
           };
         }
@@ -222,7 +222,7 @@ export default function (pi: ExtensionAPI) {
 
       else {
         return {
-          content: [{ type: "text", text: "❌ Provide at least one of: `indexFromEnd`, `role`, or `contentMatch`." }],
+          content: [{ type: "text", text: "\u2717 Provide at least one of: `indexFromEnd`, `role`, or `contentMatch`." }],
           details: { error: "missing parameters" },
         };
       }
@@ -246,7 +246,7 @@ export default function (pi: ExtensionAPI) {
 
       const removedRoles = removed.map(i => getRole(branch[i] as ContextEntry));
       const msg = [
-        `✅ Removed ${removed.length} message(s):`,
+        `\u2713 Removed ${removed.length} message(s):`,
         ...removed.map((i, idx) => `- #${i} (${removedRoles[idx]}) — ${getPreview(branch[i] as ContextEntry, 60)}`),
         "",
         params.fromHistory
@@ -292,7 +292,7 @@ export default function (pi: ExtensionAPI) {
       }
 
       return {
-        content: [{ type: "text", text: `🗜️ Context compaction requested.\n\n**Instructions:** ${instructions}` }],
+        content: [{ type: "text", text: `\u2192 Context compaction requested.\n\n**Instructions:** ${instructions}` }],
         details: { instructions },
       };
     },
@@ -368,7 +368,7 @@ export default function (pi: ExtensionAPI) {
     }
     if (removals.length > 0) {
       const totalRemoved = removals.reduce((sum, r) => sum + r.indices.length, 0);
-      ctx.ui?.setStatus?.("context-manage", `🗑️ ${totalRemoved} message(s) removed this session`);
+      ctx.ui?.setStatus?.("context-manage", `\u2717 ${totalRemoved} message(s) removed this session`);
     }
   });
 }
