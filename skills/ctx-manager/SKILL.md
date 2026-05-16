@@ -1,5 +1,5 @@
 ---
-name: context-manage
+name: ctx-manager
 description: "Remove individual messages from the current LLM context window to save tokens and fix context pollution. Optionally remove from persistent history."
 user-invocable: true
 argument-hint: "<what to remove or keep in context>"
