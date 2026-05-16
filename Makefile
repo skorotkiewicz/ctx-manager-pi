@@ -16,24 +16,24 @@ all: build
 build: $(TARGET)
 
 $(TARGET): $(SRC)
-    $(CC) $(CFLAGS) -o $(TARGET) $(SRC)
+	$(CC) $(CFLAGS) -o $(TARGET) $(SRC)
 
 install: build
-    @echo "Installing ctx-manager..."
-    mkdir -p $(EXT_DIR)
-    mkdir -p $(SKILL_DIR)
-    cp ext/ctx-manager.ts $(EXT_DIR)/ctx-manager.ts
-    cp -r skills/ctx-manager $(SKILL_DIR)/ctx-manager
-    @echo "Done."
+	@echo "Installing ctx-manager..."
+	mkdir -p $(EXT_DIR)
+	mkdir -p $(SKILL_DIR)
+	cp ext/ctx-manager.ts $(EXT_DIR)/ctx-manager.ts
+	cp -r skills/ctx-manager $(SKILL_DIR)/ctx-manager
+	@echo "Done."
 
 uninstall:
-    @echo "Uninstalling ctx-manager..."
-    rm -f $(EXT_DIR)/ctx-manager.ts
-    rm -rf $(SKILL_DIR)/ctx-manager
-    @echo "Done."
+	@echo "Uninstalling ctx-manager..."
+	rm -f $(EXT_DIR)/ctx-manager.ts
+	rm -rf $(SKILL_DIR)/ctx-manager
+	@echo "Done."
 
 clean:
-    rm -f $(TARGET)
+	rm -f $(TARGET)
 
 # High-performance C installer fallback:
 # ./installer install
