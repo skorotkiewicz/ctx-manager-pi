@@ -39,22 +39,88 @@ function getRole(entry: ContextEntry): ContextRole {
   if (entry.type === "user") return "user";
   if (entry.type === "assistant") return "assistant";
   if (entry.type === "system") return "system";
-  if (entry.type === "custom") return entry.customType as ContextRole || "custom";
-  return entry.role || "custom";
+  if (entry.type === "tool_call") return "tool_call";
+  if (entry.type === "tool_result") return "tool_result";
+  if (entry.type === "custom" && entry.customType) {
+    const ct = entry.customType as ContextRole;
+    if (ct !== "custom") return ct;
+  }
+  if (entry.role) return entry.role as ContextRole;
+
+  // Try nested data for metadata
+  const data = entry.data as any;
+  if (data && typeof data === "object" && !Array.isArray(data)) {
+    for (const key of ["role", "type", "customType", "kind", "actor"]) {
+      const val = data[key];
+      if (typeof val === "string" && ["user", "assistant", "system", "tool_call", "tool_result"].includes(val)) {
+        return val as ContextRole;
+      }
+    }
+  }
+
+  return "custom";
+}
+
+function getText(entry: ContextEntry): string {
+  if (typeof entry.content === "string") return entry.content;
+
+  // Handle array content (e.g., OpenAI-style content parts)
+  if (Array.isArray(entry.content)) {
+    return entry.content.map((part: any) => {
+      if (typeof part === "string") return part;
+      if (part?.text) return part.text;
+      if (part?.content) return part.content;
+      return "";
+    }).filter(Boolean).join(" ");
+  }
+
+  if (typeof entry.data === "string") return entry.data;
+
+  if (entry.data && typeof entry.data === "object") {
+    const data = entry.data as any;
+    if (typeof data.content === "string") return data.content;
+    if (typeof data.text === "string") return data.text;
+    if (typeof data.message === "string") return data.message;
+    if (Array.isArray(data.content)) {
+      return data.content.map((part: any) => {
+        if (typeof part === "string") return part;
+        if (part?.text) return part.text;
+        if (part?.content) return part.content;
+        return "";
+      }).filter(Boolean).join(" ");
+    }
+    return JSON.stringify(data);
+  }
+
+  if (typeof (entry as any).text === "string") return (entry as any).text;
+  if (typeof (entry as any).message === "string") return (entry as any).message;
+
+  return "";
 }
 
 function getPreview(entry: ContextEntry, maxLen = 120): string {
-  let text = "";
-  if (typeof entry.content === "string") {
-    text = entry.content;
-  } else if (entry.data && typeof entry.data === "object") {
-    text = JSON.stringify(entry.data);
-  }
+  let text = getText(entry);
   text = text.replace(/\s+/g, " ").trim();
   if (text.length > maxLen) {
     text = text.slice(0, maxLen - 3) + "...";
   }
-  return text || "(no preview)";
+  if (text) return text;
+
+  // Structural fallback for debugging — show raw shape when extraction fails
+  try {
+    const raw = JSON.stringify(entry);
+    if (raw && raw !== "{}") {
+      const hint = raw.replace(/\s+/g, " ").trim();
+      if (hint.length > maxLen) {
+        return hint.slice(0, maxLen - 3) + "...";
+      }
+      return hint;
+    }
+  } catch {
+    // ignore circular reference or other stringify failures
+  }
+
+  return "(no preview)";
 }
 
 export default function (pi: ExtensionAPI) {
@@ -179,7 +245,7 @@ export default function (pi: ExtensionAPI) {
 
           if (params.role && role !== params.role) continue;
 
-          const text = (entry.content || "").toLowerCase();
+          const text = getText(entry).toLowerCase();
           const match = params.contentMatch ? text.includes(params.contentMatch.toLowerCase()) : true;
           if (!match) continue;
 
@@ -188,8 +254,11 @@ export default function (pi: ExtensionAPI) {
         }
 
         if (found === -1) {
+          const rolePart = params.role ? `role='${params.role}'` : "";
+          const contentPart = params.contentMatch ? `contentMatch='${params.contentMatch}'` : "";
+          const matchDesc = [rolePart, contentPart].filter(Boolean).join(" and ");
           return {
-            content: [{ type: "text", text: `\u2717 No message found matching role='${params.role}' and contentMatch='${params.contentMatch}'.` }],
+            content: [{ type: "text", text: `\u2717 No message found matching ${matchDesc}.` }],
             details: { error: "no match" },
           };
         }
@@ -244,20 +313,25 @@ export default function (pi: ExtensionAPI) {
       // Build filtered branch (in-memory representation)
       const filtered = branch.filter((_, i) => !removed.includes(i));
 
+      // Attempt to apply the filtered branch back to the session manager.
+      // This is a best-effort operation: the PI platform may or may not
+      // expose a writable branch API beyond the read-only getBranch().
+      const applied = !!(ctx.sessionManager as any)?.setBranch?.(filtered);
+
       const removedRoles = removed.map(i => getRole(branch[i] as ContextEntry));
       const msg = [
-        `\u2713 Removed ${removed.length} message(s):`,
+        applied ? `\u2713 Removed ${removed.length} message(s):` : `\u26a0 Recorded removal of ${removed.length} message(s) (platform did not apply):`,
         ...removed.map((i, idx) => `- #${i} (${removedRoles[idx]}) — ${getPreview(branch[i] as ContextEntry, 60)}`),
         "",
         params.fromHistory
-          ? "_Removed from active context and persistent history._"
-          : "_Removed from active context only._",
+          ? "_Marked for removal from active context and persistent history._"
+          : "_Marked for removal from active context only._",
         `\n_Context now has ${filtered.length} messages (was ${total})._`,
       ].join("\n");
 
       return {
         content: [{ type: "text", text: msg }],
-        details: { removed, fromHistory: params.fromHistory || false, newLength: filtered.length },
+        details: { removed, fromHistory: params.fromHistory || false, newLength: filtered.length, applied },
       };
     },
   });
