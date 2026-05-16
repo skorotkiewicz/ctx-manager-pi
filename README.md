@@ -1,4 +1,4 @@
-# ctx-manager
+# ctx-manager-pi
 
 Fine-grained conversation context management for PI.
 
