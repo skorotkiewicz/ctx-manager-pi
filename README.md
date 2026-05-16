@@ -1,0 +1,74 @@
+# ctx-manager
+
+Fine-grained conversation context management for PI.
+
+Remove individual messages from the current LLM context window to save tokens
+and fix context pollution — duplicate responses, wrong requests, broken outputs.
+
+## Install
+
+```bash
+# Extension (tools + slash commands)
+cp ext/ctx-manager.ts ~/.pi/agent/extensions/
+
+# Skill (natural-language agent instructions)
+cp -r skills/ctx-manager ~/.pi/agent/skills/
+```
+
+## Usage
+
+### Slash Commands
+
+| Command | Action |
+|---------|--------|
+| `/ctx list [n]` | List last n messages with index, role, preview |
+| `/ctx remove last` | Remove last meaningful message |
+| `/ctx remove user "<snippet>"` | Remove last user message matching snippet |
+| `/ctx remove assistant "<snippet>"` | Remove last assistant message matching snippet |
+| `/ctx forget` | Remove previous user↔assistant pair |
+| `/ctx compact` | Compact context now |
+
+### Natural Language
+
+Just say what you want:
+- "remove my last message"
+- "remove your response about the duplicate snippet"
+- "forget our last exchange"
+- "compact context, keep only the plan"
+
+The agent skill parses intent and calls the right tool.
+
+## Tools
+
+- `ctx_list` — list recent context messages
+- `ctx_remove` — remove by index, role, or content match
+- `ctx_compact` — compact with custom instructions
+
+## Safety
+
+- **Never removes the current instruction** without explicit confirmation
+- **Never removes system messages**
+- **Never breaks tool-call pairs**
+- **`fromHistory` defaults to false** — persistent deletion is opt-in
+
+## Limitations
+
+Persistent history removal (`fromHistory: true`) is recorded as intent.
+True deletion from platform storage depends on PI API support beyond
+read-only `sessionManager.getBranch()`.
+
+## Build & Install (C)
+
+```bash
+cd ctx-manager
+gcc -O2 -pthread -o manager manager.c
+./manager install
+```
+
+Multi-threaded install of extension + skill to `~/.pi/agent/`.
+
+```bash
+./manager uninstall
+```
+
+Removes installed files.

@@ -1,0 +1,246 @@
+/*
+ * ctx-manager
+ * High-performance C tool with pthread support.
+ * Usage: ./manager install   |  ./manager uninstall
+ */
+
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <errno.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <pthread.h>
+#include <libgen.h>
+
+#define CHUNK_SIZE (64 * 1024)
+#define MAX_PATH 4096
+
+typedef struct {
+    const char *src;
+    const char *dst;
+    int         ok;
+    char        err[256];
+} copy_task_t;
+
+typedef struct {
+    const char *path;
+    int         ok;
+    char        err[256];
+} remove_task_t;
+
+static int ensure_dir(const char *path) {
+    char tmp[MAX_PATH];
+    char *p = NULL;
+    size_t len;
+
+    snprintf(tmp, sizeof(tmp), "%s", path);
+    len = strlen(tmp);
+    if (len > 0 && tmp[len - 1] == '/')
+        tmp[len - 1] = '\0';
+
+    for (p = tmp + 1; *p; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            if (mkdir(tmp, 0755) != 0 && errno != EEXIST)
+                return -1;
+            *p = '/';
+        }
+    }
+    if (mkdir(tmp, 0755) != 0 && errno != EEXIST)
+        return -1;
+    return 0;
+}
+
+static int copy_file(const char *src, const char *dst) {
+    int fd_in, fd_out;
+    char buf[CHUNK_SIZE];
+    ssize_t n;
+    int ret = -1;
+
+    fd_in = open(src, O_RDONLY);
+    if (fd_in < 0) return -1;
+
+    fd_out = open(dst, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd_out < 0) {
+        close(fd_in);
+        return -1;
+    }
+
+    while ((n = read(fd_in, buf, CHUNK_SIZE)) > 0) {
+        if (write(fd_out, buf, (size_t)n) != n)
+            goto out;
+    }
+
+    if (n == 0) ret = 0;
+
+out:
+    close(fd_in);
+    close(fd_out);
+    return ret;
+}
+
+static void *copy_thread(void *arg) {
+    copy_task_t *task = arg;
+    char dst_dir[MAX_PATH];
+
+    snprintf(dst_dir, sizeof(dst_dir), "%s", task->dst);
+    dirname(dst_dir);
+
+    if (ensure_dir(dst_dir) != 0) {
+        snprintf(task->err, sizeof(task->err),
+                 "mkdir %s: %s", dst_dir, strerror(errno));
+        task->ok = 0;
+        return NULL;
+    }
+
+    if (copy_file(task->src, task->dst) != 0) {
+        snprintf(task->err, sizeof(task->err),
+                 "copy %s -> %s: %s", task->src, task->dst, strerror(errno));
+        task->ok = 0;
+        return NULL;
+    }
+
+    task->ok = 1;
+    return NULL;
+}
+
+static void *remove_thread(void *arg) {
+    remove_task_t *task = arg;
+    if (unlink(task->path) != 0 && errno != ENOENT) {
+        snprintf(task->err, sizeof(task->err),
+                 "unlink %s: %s", task->path, strerror(errno));
+        task->ok = 0;
+        return NULL;
+    }
+    task->ok = 1;
+    return NULL;
+}
+
+static int do_install(const char *base_src) {
+    const char *home = getenv("HOME");
+    if (!home) {
+        fprintf(stderr, "HOME not set\n");
+        return 1;
+    }
+
+    char src_ext[MAX_PATH];
+    char src_skill[MAX_PATH];
+    char dst_ext[MAX_PATH];
+    char dst_skill[MAX_PATH];
+
+    snprintf(src_ext,   sizeof(src_ext),   "%s/ext/ctx-manager.ts", base_src);
+    snprintf(src_skill, sizeof(src_skill), "%s/skills/ctx-manager/SKILL.md", base_src);
+    snprintf(dst_ext,   sizeof(dst_ext),   "%s/.pi/agent/extensions/ctx-manager.ts", home);
+    snprintf(dst_skill, sizeof(dst_skill), "%s/.pi/agent/skills/ctx-manager/SKILL.md", home);
+
+    copy_task_t tasks[] = {
+        { .src = src_ext,   .dst = dst_ext,   .ok = 0, .err = "" },
+        { .src = src_skill, .dst = dst_skill, .ok = 0, .err = "" },
+    };
+
+    size_t n = sizeof(tasks) / sizeof(tasks[0]);
+    pthread_t threads[n];
+
+    printf("Installing ctx-manager (2 tasks, %zu threads)...\n", n);
+
+    for (size_t i = 0; i < n; i++) {
+        if (pthread_create(&threads[i], NULL, copy_thread, &tasks[i]) != 0) {
+            fprintf(stderr, "pthread_create failed: %s\n", strerror(errno));
+            copy_thread(&tasks[i]);
+            threads[i] = pthread_self();
+        }
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        if (!pthread_equal(threads[i], pthread_self()))
+            pthread_join(threads[i], NULL);
+    }
+
+    int all_ok = 1;
+    for (size_t i = 0; i < n; i++) {
+        if (!tasks[i].ok) {
+            fprintf(stderr, "FAIL: %s\n", tasks[i].err);
+            all_ok = 0;
+        } else {
+            printf("OK:   %s -> %s\n", tasks[i].src, tasks[i].dst);
+        }
+    }
+
+    return all_ok ? 0 : 1;
+}
+
+static int do_uninstall(void) {
+    const char *home = getenv("HOME");
+    if (!home) {
+        fprintf(stderr, "HOME not set\n");
+        return 1;
+    }
+
+    char dst_ext[MAX_PATH];
+    char dst_skill[MAX_PATH];
+
+    snprintf(dst_ext,   sizeof(dst_ext),   "%s/.pi/agent/extensions/ctx-manager.ts", home);
+    snprintf(dst_skill, sizeof(dst_skill), "%s/.pi/agent/skills/ctx-manager/SKILL.md", home);
+
+    remove_task_t tasks[] = {
+        { .path = dst_ext,   .ok = 0, .err = "" },
+        { .path = dst_skill, .ok = 0, .err = "" },
+    };
+
+    size_t n = sizeof(tasks) / sizeof(tasks[0]);
+    pthread_t threads[n];
+
+    printf("Uninstalling ctx-manager (2 tasks, %zu threads)...\n", n);
+
+    for (size_t i = 0; i < n; i++) {
+        if (pthread_create(&threads[i], NULL, remove_thread, &tasks[i]) != 0) {
+            fprintf(stderr, "pthread_create failed: %s\n", strerror(errno));
+            remove_thread(&tasks[i]);
+            threads[i] = pthread_self();
+        }
+    }
+
+    for (size_t i = 0; i < n; i++) {
+        if (!pthread_equal(threads[i], pthread_self()))
+            pthread_join(threads[i], NULL);
+    }
+
+    int all_ok = 1;
+    for (size_t i = 0; i < n; i++) {
+        if (!tasks[i].ok) {
+            fprintf(stderr, "FAIL: %s\n", tasks[i].err);
+            all_ok = 0;
+        } else {
+            printf("OK:   removed %s\n", tasks[i].path);
+        }
+    }
+
+    return all_ok ? 0 : 1;
+}
+
+int main(int argc, char **argv) {
+    const char *cmd = (argc > 1) ? argv[1] : "install";
+    const char *src = (argc > 2) ? argv[2] : ".";
+
+    if (strcmp(cmd, "install") == 0 || strcmp(cmd, "i") == 0) {
+        printf("ctx-manager installer\n");
+        printf("Source: %s\n", src);
+        printf("Destination: ~/.pi/agent/\n\n");
+        return do_install(src);
+    }
+
+    if (strcmp(cmd, "uninstall") == 0 || strcmp(cmd, "u") == 0 || strcmp(cmd, "remove") == 0) {
+        printf("ctx-manager uninstaller\n");
+        printf("Target: ~/.pi/agent/\n\n");
+        return do_uninstall();
+    }
+
+    fprintf(stderr, "Usage: %s [install|uninstall] [source_dir]\n", argv[0]);
+    fprintf(stderr, "  install   - copy extension + skill to ~/.pi/agent/\n");
+    fprintf(stderr, "  uninstall - remove from ~/.pi/agent/\n");
+    return 1;
+}
