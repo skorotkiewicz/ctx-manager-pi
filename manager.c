@@ -55,31 +55,77 @@ static int ensure_dir(const char *path) {
     return 0;
 }
 
-static int copy_file(const char *src, const char *dst) {
-    int fd_in, fd_out;
-    char buf[CHUNK_SIZE];
-    ssize_t n;
+/*
+ * Zero-copy file copy with kernel offload.
+ * Tier 1: copy_file_range()  — Linux 4.5+, supports reflink/CoW (btrfs/xfs).
+ * Tier 2: sendfile()          — Linux 2.6.33+, true zero-copy file->file.
+ * Tier 3: read/write loop   — portable fallback.
+ */
+#include <sys/sendfile.h>
+
+static off_t file_size(int fd) {
+    struct stat st;
+    if (fstat(fd, &st) != 0) return -1;
+    return st.st_size;
+}
+
+static int copy_file_zero_copy(const char *src, const char *dst) {
+    int fd_in = -1, fd_out = -1;
     int ret = -1;
+    off_t remaining;
+    ssize_t n;
 
     fd_in = open(src, O_RDONLY);
     if (fd_in < 0) return -1;
 
     fd_out = open(dst, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd_out < 0) {
-        close(fd_in);
-        return -1;
-    }
+    if (fd_out < 0) goto out;
 
-    while ((n = read(fd_in, buf, CHUNK_SIZE)) > 0) {
-        if (write(fd_out, buf, (size_t)n) != n)
+    remaining = file_size(fd_in);
+    if (remaining < 0) goto out;
+
+    /* Tier 1: copy_file_range — best on modern Linux, may use reflink */
+    while (remaining > 0) {
+        n = copy_file_range(fd_in, NULL, fd_out, NULL, (size_t)remaining, 0);
+        if (n < 0) {
+            if (errno == EXDEV || errno == EINVAL) break; /* fallback */
             goto out;
+        }
+        if (n == 0) break;
+        remaining -= n;
     }
 
-    if (n == 0) ret = 0;
+    /* Tier 2: sendfile — kernel shuttle, no userspace buffer */
+    if (remaining > 0) {
+        while (remaining > 0) {
+            n = sendfile(fd_out, fd_in, NULL, (size_t)remaining);
+            if (n < 0) {
+                if (errno == EINVAL || errno == ENOSYS) break; /* fallback */
+                goto out;
+            }
+            if (n == 0) break;
+            remaining -= n;
+        }
+    }
+
+    /* Tier 3: read/write — last resort, uses 64KB stack buffer */
+    if (remaining > 0) {
+        char buf[CHUNK_SIZE];
+        while (remaining > 0) {
+            size_t to_read = (remaining < CHUNK_SIZE) ? (size_t)remaining : CHUNK_SIZE;
+            n = read(fd_in, buf, to_read);
+            if (n < 0) goto out;
+            if (n == 0) break;
+            if (write(fd_out, buf, (size_t)n) != n) goto out;
+            remaining -= n;
+        }
+    }
+
+    ret = 0;
 
 out:
-    close(fd_in);
-    close(fd_out);
+    if (fd_in >= 0) close(fd_in);
+    if (fd_out >= 0) close(fd_out);
     return ret;
 }
 
@@ -97,7 +143,7 @@ static void *copy_thread(void *arg) {
         return NULL;
     }
 
-    if (copy_file(task->src, task->dst) != 0) {
+    if (copy_file_zero_copy(task->src, task->dst) != 0) {
         snprintf(task->err, sizeof(task->err),
                  "copy %s -> %s: %s", task->src, task->dst, strerror(errno));
         task->ok = 0;

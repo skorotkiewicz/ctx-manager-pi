@@ -21,12 +21,12 @@ cp -r skills/ctx-manager ~/.pi/agent/skills/
 
 | Command | Action |
 |---------|--------|
-| `/ctx list [n]` | List last n messages with index, role, preview |
-| `/ctx remove last` | Remove last meaningful message |
-| `/ctx remove user "<snippet>"` | Remove last user message matching snippet |
-| `/ctx remove assistant "<snippet>"` | Remove last assistant message matching snippet |
-| `/ctx forget` | Remove previous user↔assistant pair |
-| `/ctx compact` | Compact context now |
+| `/context list [n]` | List last n messages with index, role, preview |
+| `/context remove last` | Remove last meaningful message |
+| `/context remove user "<snippet>"` | Remove last user message matching snippet |
+| `/context remove assistant "<snippet>"` | Remove last assistant message matching snippet |
+| `/context forget` | Remove previous user↔assistant pair |
+| `/context compact` | Compact context now |
 
 ### Natural Language
 
@@ -40,9 +40,9 @@ The agent skill parses intent and calls the right tool.
 
 ## Tools
 
-- `ctx_list` — list recent context messages
-- `ctx_remove` — remove by index, role, or content match
-- `ctx_compact` — compact with custom instructions
+- `context_list` — list recent context messages
+- `context_remove` — remove by index, role, or content match
+- `context_compact` — compact with custom instructions
 
 ## Safety
 
