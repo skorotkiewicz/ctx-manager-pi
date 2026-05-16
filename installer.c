@@ -228,9 +228,11 @@ static int do_uninstall(void) {
 
     char dst_ext[MAX_PATH];
     char dst_skill[MAX_PATH];
+    char dst_skill_dir[MAX_PATH];
 
-    snprintf(dst_ext,   sizeof(dst_ext),   "%s/.pi/agent/extensions/ctx-manager.ts", home);
-    snprintf(dst_skill, sizeof(dst_skill), "%s/.pi/agent/skills/ctx-manager/SKILL.md", home);
+    snprintf(dst_ext,       sizeof(dst_ext),       "%s/.pi/agent/extensions/ctx-manager.ts", home);
+    snprintf(dst_skill,     sizeof(dst_skill),     "%s/.pi/agent/skills/ctx-manager/SKILL.md", home);
+    snprintf(dst_skill_dir, sizeof(dst_skill_dir), "%s/.pi/agent/skills/ctx-manager", home);
 
     remove_task_t tasks[] = {
         { .path = dst_ext,   .ok = 0, .err = "" },
@@ -240,7 +242,7 @@ static int do_uninstall(void) {
     size_t n = sizeof(tasks) / sizeof(tasks[0]);
     pthread_t threads[n];
 
-    printf("Uninstalling ctx-manager (2 tasks, %zu threads)...\n", n);
+    printf("Uninstalling ctx-manager (3 tasks, %zu threads)...\n", n);
 
     for (size_t i = 0; i < n; i++) {
         if (pthread_create(&threads[i], NULL, remove_thread, &tasks[i]) != 0) {
@@ -263,6 +265,14 @@ static int do_uninstall(void) {
         } else {
             printf("OK:   removed %s\n", tasks[i].path);
         }
+    }
+
+    /* Also remove the now-empty skill directory */
+    if (rmdir(dst_skill_dir) != 0 && errno != ENOENT) {
+        fprintf(stderr, "FAIL: rmdir %s: %s\n", dst_skill_dir, strerror(errno));
+        all_ok = 0;
+    } else {
+        printf("OK:   removed %s\n", dst_skill_dir);
     }
 
     return all_ok ? 0 : 1;
