@@ -352,14 +352,21 @@ export default function (pi: ExtensionAPI) {
       const applied = applyFilteredBranch(ctx.sessionManager, filtered);
 
       const removedRoles = removed.map(i => getRole(branch[i] as ContextEntry));
+      const roleCounts: Record<string, number> = {};
+      for (const r of removedRoles) roleCounts[r] = (roleCounts[r] || 0) + 1;
+      const roleSummary = Object.entries(roleCounts)
+        .map(([role, count]) => `${count} ${role}${count > 1 ? "s" : ""}`)
+        .join(", ");
+
       const msg = [
-        applied ? `\u2713 Removed ${removed.length} message(s):` : `\u26a0 Recorded removal of ${removed.length} message(s) (platform did not apply):`,
-        ...removed.map((i, idx) => `- #${i} (${removedRoles[idx]}) — ${getPreview(branch[i] as ContextEntry, 60)}`),
+        applied
+          ? `\u2713 Removed ${removed.length} message(s) (${roleSummary}).`
+          : `\u26a0 Recorded removal of ${removed.length} message(s) (${roleSummary}), but the platform did not apply it.`,
         "",
         params.fromHistory
           ? "_Marked for removal from active context and persistent history._"
           : "_Marked for removal from active context only._",
-        `\n_Context now has ${filtered.length} messages (was ${total})._`,
+        `_Context now has ${filtered.length} messages (was ${total})._`,
       ].join("\n");
 
       return {
