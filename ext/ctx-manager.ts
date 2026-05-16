@@ -47,9 +47,25 @@ function getRole(entry: ContextEntry): ContextRole {
   }
   if (entry.role) return entry.role as ContextRole;
 
+  // Platform wraps conversation messages in { type: "message", message: { role, content } }
+  const nestedMsg = (entry as any).message;
+  if (nestedMsg && typeof nestedMsg === "object") {
+    const nestedRole = nestedMsg.role;
+    if (typeof nestedRole === "string" && ["user", "assistant", "system", "tool_call", "tool_result"].includes(nestedRole)) {
+      return nestedRole as ContextRole;
+    }
+  }
+
   // Try nested data for metadata
   const data = entry.data as any;
   if (data && typeof data === "object" && !Array.isArray(data)) {
+    const dataMsg = data.message;
+    if (dataMsg && typeof dataMsg === "object") {
+      const msgRole = dataMsg.role;
+      if (typeof msgRole === "string" && ["user", "assistant", "system", "tool_call", "tool_result"].includes(msgRole)) {
+        return msgRole as ContextRole;
+      }
+    }
     for (const key of ["role", "type", "customType", "kind", "actor"]) {
       const val = data[key];
       if (typeof val === "string" && ["user", "assistant", "system", "tool_call", "tool_result"].includes(val)) {
@@ -74,6 +90,22 @@ function getText(entry: ContextEntry): string {
     }).filter(Boolean).join(" ");
   }
 
+  // Platform wraps conversation messages in { type: "message", message: { role, content } }
+  const nestedMsg = (entry as any).message;
+  if (nestedMsg && typeof nestedMsg === "object") {
+    if (typeof nestedMsg.content === "string") return nestedMsg.content;
+    if (typeof nestedMsg.text === "string") return nestedMsg.text;
+    if (Array.isArray(nestedMsg.content)) {
+      return nestedMsg.content.map((part: any) => {
+        if (typeof part === "string") return part;
+        if (part?.text) return part.text;
+        if (part?.content) return part.content;
+        return "";
+      }).filter(Boolean).join(" ");
+    }
+    return JSON.stringify(nestedMsg);
+  }
+
   if (typeof entry.data === "string") return entry.data;
 
   if (entry.data && typeof entry.data === "object") {
@@ -81,6 +113,18 @@ function getText(entry: ContextEntry): string {
     if (typeof data.content === "string") return data.content;
     if (typeof data.text === "string") return data.text;
     if (typeof data.message === "string") return data.message;
+    if (data.message && typeof data.message === "object") {
+      if (typeof data.message.content === "string") return data.message.content;
+      if (typeof data.message.text === "string") return data.message.text;
+      if (Array.isArray(data.message.content)) {
+        return data.message.content.map((part: any) => {
+          if (typeof part === "string") return part;
+          if (part?.text) return part.text;
+          if (part?.content) return part.content;
+          return "";
+        }).filter(Boolean).join(" ");
+      }
+    }
     if (Array.isArray(data.content)) {
       return data.content.map((part: any) => {
         if (typeof part === "string") return part;
@@ -229,8 +273,11 @@ export default function (pi: ExtensionAPI) {
         if (params.removePair) {
           const pairIndex = findPairedIndex(branch, target, role);
           if (pairIndex !== -1 && pairIndex !== lastIndex && !removed.includes(pairIndex)) {
-            removed.push(pairIndex);
-            reasons.push(`paired ${getRole(branch[pairIndex] as ContextEntry)} at #${pairIndex}`);
+            const pairRole = getRole(branch[pairIndex] as ContextEntry);
+            if (pairRole !== "system" && pairRole !== "tool_call" && pairRole !== "tool_result") {
+              removed.push(pairIndex);
+              reasons.push(`paired ${pairRole} at #${pairIndex}`);
+            }
           }
         }
       }
@@ -246,7 +293,9 @@ export default function (pi: ExtensionAPI) {
           if (params.role && role !== params.role) continue;
 
           const text = getText(entry).toLowerCase();
-          const match = params.contentMatch ? text.includes(params.contentMatch.toLowerCase()) : true;
+          const match = (params.contentMatch !== undefined && params.contentMatch !== "")
+            ? text.includes(params.contentMatch.toLowerCase())
+            : true;
           if (!match) continue;
 
           found = i;
@@ -283,8 +332,11 @@ export default function (pi: ExtensionAPI) {
         if (params.removePair) {
           const pairIndex = findPairedIndex(branch, found, foundRole);
           if (pairIndex !== -1 && pairIndex !== lastIndex && !removed.includes(pairIndex)) {
-            removed.push(pairIndex);
-            reasons.push(`paired ${getRole(branch[pairIndex] as ContextEntry)} at #${pairIndex}`);
+            const pairRole = getRole(branch[pairIndex] as ContextEntry);
+            if (pairRole !== "system" && pairRole !== "tool_call" && pairRole !== "tool_result") {
+              removed.push(pairIndex);
+              reasons.push(`paired ${pairRole} at #${pairIndex}`);
+            }
           }
         }
       }
@@ -453,14 +505,19 @@ export default function (pi: ExtensionAPI) {
 
 function findPairedIndex(branch: unknown[], targetIndex: number, targetRole: ContextRole): number {
   // Simple heuristic: if removing user, look for the next assistant after it
-  // if removing assistant, look for the previous user before it
+  // if removing assistant, look for the previous user before it.
+  // Abort if we cross a tool_call or tool_result — never break tool pairs.
   if (targetRole === "user") {
     for (let i = targetIndex + 1; i < branch.length; i++) {
-      if (getRole(branch[i] as ContextEntry) === "assistant") return i;
+      const role = getRole(branch[i] as ContextEntry);
+      if (role === "tool_call" || role === "tool_result") return -1;
+      if (role === "assistant") return i;
     }
   } else if (targetRole === "assistant") {
     for (let i = targetIndex - 1; i >= 0; i--) {
-      if (getRole(branch[i] as ContextEntry) === "user") return i;
+      const role = getRole(branch[i] as ContextEntry);
+      if (role === "tool_call" || role === "tool_result") return -1;
+      if (role === "user") return i;
     }
   }
   return -1;

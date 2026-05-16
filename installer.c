@@ -242,7 +242,7 @@ static int do_uninstall(void) {
     size_t n = sizeof(tasks) / sizeof(tasks[0]);
     pthread_t threads[n];
 
-    printf("Uninstalling ctx-manager (3 tasks, %zu threads)...\n", n);
+    printf("Uninstalling ctx-manager (2 tasks, %zu threads)...\n", n);
 
     for (size_t i = 0; i < n; i++) {
         if (pthread_create(&threads[i], NULL, remove_thread, &tasks[i]) != 0) {
